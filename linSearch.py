@@ -2,10 +2,11 @@ import sys
 import os
 import shutil
 import subprocess
+import re  # Added for whole-word and case-insensitive matching
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLineEdit, QPushButton, QTreeWidget, QTreeWidgetItem, QHeaderView, 
-    QMenu, QMessageBox, QInputDialog, QLabel
+    QMenu, QMessageBox, QInputDialog, QLabel, QDialog, QCheckBox # Added QDialog, QCheckBox
 )
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QCursor, QColor, QFont
@@ -47,6 +48,78 @@ class SearchWorker(QThread):
         except Exception as e:
             self.error_occurred.emit(str(e))
 
+class FindDialog(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Find")
+        
+        # Checkboxes
+        self.whole_word_cb = QCheckBox("match whole word")
+        self.match_case_cb = QCheckBox("match case")
+        
+        # Text input
+        self.search_input = QLineEdit()
+        
+        # Match counter label
+        self.match_count_label = QLabel("")
+        
+        # Buttons (disable autoDefault so Enter doesn't trigger 'previous')
+        self.prev_btn = QPushButton("previous")
+        self.next_btn = QPushButton("next")
+        self.prev_btn.setAutoDefault(False)
+        self.prev_btn.setDefault(False)
+        self.next_btn.setAutoDefault(False)
+        self.next_btn.setDefault(False)
+        
+        # Layout arrangement
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.whole_word_cb)
+        layout.addWidget(self.match_case_cb)
+        
+        search_layout = QHBoxLayout()
+        search_layout.addWidget(QLabel("search for: "))
+        search_layout.addWidget(self.search_input)
+        layout.addLayout(search_layout)
+        
+        layout.addWidget(self.match_count_label)
+        
+        btn_layout = QHBoxLayout()
+        btn_layout.addWidget(self.prev_btn)
+        btn_layout.addWidget(self.next_btn)
+        layout.addLayout(btn_layout)
+        
+        # Button connections
+        self.next_btn.clicked.connect(self.find_next)
+        self.prev_btn.clicked.connect(self.find_prev)
+        
+        # Enter / Shift+Enter handling
+        self.search_input.returnPressed.connect(self.handle_enter)
+
+    def update_match_count(self, current, total):
+        self.match_count_label.setText(f"{current} of {total}")
+
+    def handle_enter(self):
+        modifiers = QApplication.keyboardModifiers()
+        if modifiers & Qt.ShiftModifier:
+            self.find_prev()
+        else:
+            self.find_next()
+
+    def find_next(self):
+        self.parent().perform_find(
+            self.search_input.text(), 
+            self.match_case_cb.isChecked(), 
+            self.whole_word_cb.isChecked(), 
+            forward=True
+        )
+
+    def find_prev(self):
+        self.parent().perform_find(
+            self.search_input.text(), 
+            self.match_case_cb.isChecked(), 
+            self.whole_word_cb.isChecked(), 
+            forward=False
+        )
 
 class SearchApp(QMainWindow):
     def __init__(self):
@@ -103,7 +176,108 @@ class SearchApp(QMainWindow):
         main_layout.addLayout(top_layout)
         main_layout.addWidget(self.status_label) 
         main_layout.addWidget(self.results_list)
+        self.find_dialog = None
+        self.last_found_item = None
+        self.last_found_col = -1
+        self.all_found_items = []
+        
+        menubar = self.menuBar()
+        find_action = menubar.addAction("Find")
+        find_action.setShortcut("Ctrl+F")
+        find_action.triggered.connect(self.open_find_dialog)
         self.worker = None
+    
+    def clear_find_highlights(self):
+        for item, col in self.all_found_items:
+            try:
+                # Revert to default theme colors
+                item.setData(col, Qt.BackgroundRole, None)
+                item.setData(col, Qt.ForegroundRole, None)
+            except RuntimeError:
+                pass # Safe catch in case items were deleted during a new file search
+                
+        self.all_found_items = []
+        self.last_found_item = None
+        self.last_found_col = -1
+        if self.find_dialog:
+            self.find_dialog.match_count_label.setText("")
+
+    def open_find_dialog(self):
+        if not self.find_dialog:
+            self.find_dialog = FindDialog(self)
+            # clear highlight when the dialog is
+            self.find_dialog.finished.connect(self.clear_find_highlights)
+        self.find_dialog.show()
+        self.find_dialog.raise_()
+        self.find_dialog.activateWindow()
+
+    def perform_find(self, text, match_case, whole_word, forward=True):
+        # Clear ALL previous highlights to default theme colors
+        for item, col in self.all_found_items:
+            try:
+                item.setData(col, Qt.BackgroundRole, None)
+                item.setData(col, Qt.ForegroundRole, None)
+            except RuntimeError:
+                pass
+        self.all_found_items = []
+
+        if not text:
+            self.last_found_item = None
+            self.last_found_col = -1
+            if self.find_dialog:
+                self.find_dialog.match_count_label.setText("")
+            return
+
+        # Set up Regular Expression rules
+        flags = 0 if match_case else re.IGNORECASE
+        pattern_str = rf"\b{re.escape(text)}\b" if whole_word else re.escape(text)
+        
+        try:
+            pattern = re.compile(pattern_str, flags)
+        except re.error:
+            return
+
+        # Collect all matching (item, column) pairs (path column only)
+        matches = []
+        root = self.results_list.invisibleRootItem()
+        for i in range(root.childCount()):
+            item = root.child(i)
+            if pattern.search(item.text(1)):  
+                matches.append((item, 1))
+
+        if not matches:
+            self.last_found_item = None
+            self.last_found_col = -1
+            if self.find_dialog:
+                self.find_dialog.update_match_count(0, 0)
+            return
+
+        # NEW: Highlight ALL matches instantly
+        self.all_found_items = matches
+        for item, col in matches:
+            item.setBackground(col, QColor("yellow"))
+            item.setForeground(col, QColor("black"))
+
+        # Determine next match index and cycle
+        current_pair = (self.last_found_item, self.last_found_col)
+        if current_pair in matches:
+            current_idx = matches.index(current_pair)
+            step = 1 if forward else -1
+            next_idx = (current_idx + step) % len(matches)
+        else:
+            next_idx = 0 if forward else len(matches) - 1
+
+        found_item, found_col = matches[next_idx]
+
+        # Apply selection focus and update counter
+        self.last_found_item = found_item
+        self.last_found_col = found_col
+        self.results_list.setCurrentItem(found_item)
+        self.results_list.scrollToItem(found_item)
+
+        if self.find_dialog:
+            self.find_dialog.update_match_count(next_idx + 1, len(matches))
+
 
     def perform_search(self):
         location = self.location_input.text().strip() or "/"
@@ -114,6 +288,10 @@ class SearchApp(QMainWindow):
 
         # Clear previous results and disable inputs while searching
         self.results_list.clear()
+        self.last_found_item = None
+        self.last_found_col = -1
+        if self.find_dialog:
+            self.find_dialog.match_count_label.setText("")
         self.search_btn.setEnabled(False)
         self.search_input.setEnabled(False)
         self.location_input.setEnabled(False)
