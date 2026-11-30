@@ -182,7 +182,7 @@ class SearchApp(QMainWindow):
         self.all_found_items = []
         
         menubar = self.menuBar()
-        find_action = menubar.addAction("Find")
+        find_action = menubar.addAction("Find (ctrl+F)")
         find_action.setShortcut("Ctrl+F")
         find_action.triggered.connect(self.open_find_dialog)
         self.worker = None
