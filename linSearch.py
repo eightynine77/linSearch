@@ -89,11 +89,15 @@ class SearchApp(QMainWindow):
         self.results_list.header().setSectionResizeMode(0, QHeaderView.Interactive)
         self.results_list.header().setSectionResizeMode(1, QHeaderView.Interactive)
 
+        # scrollbars
         self.results_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.results_list.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+
+        # context menu
         self.results_list.itemDoubleClicked.connect(self.on_double_click)
         self.results_list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.results_list.customContextMenuRequested.connect(self.show_context_menu)
+
         
 
         main_layout.addLayout(top_layout)
