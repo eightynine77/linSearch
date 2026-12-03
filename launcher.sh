@@ -1,20 +1,26 @@
 #!/bin/bash
 
-VENV_DIR="venv"
+# Navigate to the script's directory
+cd "$(dirname "$(readlink -f "$0")")" || exit 1
 
-# Create virtual environment if it doesn't exist
-if [ ! -d "$VENV_DIR" ]; then
+# Create virtual environment if bin/ doesn't exist
+if [ ! -d "venv/bin" ]; then
     echo "Creating virtual environment..."
-    python3 -m venv "$VENV_DIR"
+    echo ""
+    python3 -m venv "venv"
+    echo "Installing requirements..."
+    echo "================================"
+    echo ""
+    source "venv/bin/activate"
+    python -m pip install -r requirements.txt
+else
+    echo "Virtual environment already exists. Skipping installation."
+    echo "================================"
+    echo ""
+    source "venv/bin/activate"
 fi
 
-# Activate virtual environment
-source "$VENV_DIR/bin/activate"
-
-# Install requirements (pip skips if already satisfied)
-python -m pip install -q -r requirements.txt
-
-# Run the Python GUI app
+# Run the python app
 python linSearch.py
 
 deactivate
