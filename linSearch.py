@@ -171,8 +171,6 @@ class SearchApp(QMainWindow):
         self.results_list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.results_list.customContextMenuRequested.connect(self.show_context_menu)
 
-        
-
         main_layout.addLayout(top_layout)
         main_layout.addWidget(self.status_label) 
         main_layout.addWidget(self.results_list)
