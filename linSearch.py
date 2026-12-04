@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QMenu, QMessageBox, QInputDialog, QLabel, QDialog, QCheckBox # Added QDialog, QCheckBox
 )
 from PySide6.QtCore import Qt, QThread, Signal
-from PySide6.QtGui import QCursor, QColor, QFont
+from PySide6.QtGui import QCursor, QColor, QFont, QAction, QKeySequence
 
 class SearchWorker(QThread):
     """Background thread to run the search process without freezing the GUI."""
@@ -157,6 +157,9 @@ class SearchApp(QMainWindow):
         # Search Results List (Now a TreeWidget for columns)
         self.results_list = QTreeWidget()
         self.results_list.setHeaderLabels(["name", "path"])
+
+        # Enable bulk selection via Shift/Ctrl
+        self.results_list.setSelectionMode(QTreeWidget.SelectionMode.ExtendedSelection)
         
         # Make the name column fit the content, and the path stretch to the end
         self.results_list.header().setSectionResizeMode(0, QHeaderView.Interactive)
@@ -170,6 +173,12 @@ class SearchApp(QMainWindow):
         self.results_list.itemDoubleClicked.connect(self.on_double_click)
         self.results_list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.results_list.customContextMenuRequested.connect(self.show_context_menu)
+
+        # Keyboard Shortcut [Del] for deleting items
+        delete_shortcut = QAction(self)
+        delete_shortcut.setShortcut(QKeySequence.Delete)
+        delete_shortcut.triggered.connect(self.bulk_delete_items)
+        self.results_list.addAction(delete_shortcut)
 
         main_layout.addLayout(top_layout)
         main_layout.addWidget(self.status_label) 
@@ -341,34 +350,64 @@ class SearchApp(QMainWindow):
             self.open_with_fallback(path)
 
     def show_context_menu(self, position):
-        item = self.results_list.itemAt(position)
-        if not item or not item.data(0, Qt.UserRole):
+        selected_items = self.results_list.selectedItems()
+        if not selected_items:
             return
 
-        path = item.data(0, Qt.UserRole)
-        is_dir = os.path.isdir(path)
-        type_str = "folder" if is_dir else "file"
-
         menu = QMenu()
-        rename_action = menu.addAction(f"Rename {type_str}")
-        delete_action = menu.addAction(f"Delete {type_str}")
-        copy_action = menu.addAction("Copy full path")
-        open_loc_action = menu.addAction(f"Open {type_str} location")
-        open_action = menu.addAction(f"Open {type_str}")
 
-        action = menu.exec(self.results_list.viewport().mapToGlobal(position))
+        # BULK SELECTION
+        if len(selected_items) > 1:
+            has_files = False
+            has_folders = False
+            
+            for item in selected_items:
+                path = item.data(0, Qt.UserRole)
+                if os.path.isdir(path):
+                    has_folders = True
+                else:
+                    has_files = True
 
-        if action == rename_action:
-            self.rename_item(item, path)
-        elif action == delete_action:
-            self.delete_item(item, path, type_str)
-        elif action == copy_action:
-            QApplication.clipboard().setText(path)
-        elif action == open_loc_action:
-            parent_dir = os.path.dirname(path)
-            self.open_with_fallback(parent_dir)
-        elif action == open_action:
-            self.open_with_fallback(path)
+            if has_files and has_folders:
+                del_text = "Delete files and folders"
+            elif has_folders:
+                del_text = "Delete folders"
+            else:
+                del_text = "Delete files"
+
+            # Only show delete option for bulk selections
+            delete_action = menu.addAction(del_text)
+            action = menu.exec(self.results_list.viewport().mapToGlobal(position))
+
+            if action == delete_action:
+                self.bulk_delete_items()
+
+        # SINGLE SELECTION
+        else:
+            item = selected_items[0]
+            path = item.data(0, Qt.UserRole)
+            is_dir = os.path.isdir(path)
+            type_str = "folder" if is_dir else "file"
+
+            rename_action = menu.addAction(f"Rename {type_str}")
+            delete_action = menu.addAction(f"Delete {type_str}")
+            copy_action = menu.addAction("Copy full path")
+            open_loc_action = menu.addAction(f"Open {type_str} location")
+            open_action = menu.addAction(f"Open {type_str}")
+
+            action = menu.exec(self.results_list.viewport().mapToGlobal(position))
+
+            if action == rename_action:
+                self.rename_item(item, path)
+            elif action == delete_action:
+                self.bulk_delete_items()  # Routes to new bulk delete handler
+            elif action == copy_action:
+                QApplication.clipboard().setText(path)
+            elif action == open_loc_action:
+                parent_dir = os.path.dirname(path)
+                self.open_with_fallback(parent_dir)
+            elif action == open_action:
+                self.open_with_fallback(path)
 
     def rename_item(self, item, current_path):
         current_name = os.path.basename(current_path)
@@ -385,25 +424,54 @@ class SearchApp(QMainWindow):
             except Exception as e:
                 QMessageBox.critical(self, "Error", f"Could not rename:\n{e}")
 
-    def delete_item(self, item, path, type_str):
+    def bulk_delete_items(self):
+        selected_items = self.results_list.selectedItems()
+        if not selected_items:
+            return
+
+        has_files = False
+        has_folders = False
+        
+        for item in selected_items:
+            path = item.data(0, Qt.UserRole)
+            if os.path.isdir(path):
+                has_folders = True
+            else:
+                has_files = True
+
+        if has_files and has_folders:
+            type_str = "files and folders"
+        elif has_folders:
+            type_str = "folder(s)"
+        else:
+            type_str = "file(s)"
+
+        count = len(selected_items)
+        if count == 1:
+            msg = f"Are you sure you want to delete this {type_str}?\n\n{selected_items[0].data(0, Qt.UserRole)}"
+        else:
+            msg = f"Are you sure you want to delete these {count} {type_str}?"
+
         confirm = QMessageBox.question(
             self, "Confirm Delete", 
-            f"Are you sure you want to delete this {type_str}?\n\n{path}",
+            msg,
             QMessageBox.Yes | QMessageBox.No
         )
         
         if confirm == QMessageBox.Yes:
-            try:
-                if os.path.isdir(path):
-                    shutil.rmtree(path)
-                else:
-                    os.remove(path)
-                
-                # Remove item from the list UI
-                index = self.results_list.indexOfTopLevelItem(item)
-                self.results_list.takeTopLevelItem(index)
-            except Exception as e:
-                QMessageBox.critical(self, "Error", f"Could not delete:\n{e}")
+            for item in selected_items:
+                path = item.data(0, Qt.UserRole)
+                try:
+                    if os.path.isdir(path):
+                        shutil.rmtree(path)
+                    else:
+                        os.remove(path)
+                    
+                    # Safely remove item from the UI list
+                    index = self.results_list.indexOfTopLevelItem(item)
+                    self.results_list.takeTopLevelItem(index)
+                except Exception as e:
+                    QMessageBox.critical(self, "Error", f"Could not delete {path}:\n{e}")
 
     def open_with_fallback(self, target_path):
         commands = [
