@@ -369,11 +369,11 @@ class SearchApp(QMainWindow):
                     has_files = True
 
             if has_files and has_folders:
-                del_text = "Delete files and folders"
+                del_text = "Delete files and folders (del)"
             elif has_folders:
-                del_text = "Delete folders"
+                del_text = "Delete folders (del)"
             else:
-                del_text = "Delete files"
+                del_text = "Delete files (del)"
 
             # Only show delete option for bulk selections
             delete_action = menu.addAction(del_text)
@@ -390,7 +390,7 @@ class SearchApp(QMainWindow):
             type_str = "folder" if is_dir else "file"
 
             rename_action = menu.addAction(f"Rename {type_str}")
-            delete_action = menu.addAction(f"Delete {type_str}")
+            delete_action = menu.addAction(f"Delete {type_str} (del)")
             copy_action = menu.addAction("Copy full path")
             open_loc_action = menu.addAction(f"Open {type_str} location")
             open_action = menu.addAction(f"Open {type_str}")
