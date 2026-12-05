@@ -1,14 +1,26 @@
-#!/usr/bin/env python3
 import sys
+from getpass import getuser
 from PySide6.QtWidgets import QApplication, QInputDialog, QLineEdit
 
-app = QApplication(sys.argv)
-password, ok = QInputDialog.getText(
-    None, 
-    "admin privilege required", 
-    "enter your password to search:", 
-    QLineEdit.Password
-)
+def run_askpass(prompt):
+    """Display a graphical password prompt and return its result."""
 
-if ok and password:
-    print(password)
+    app = QApplication.instance()
+
+    if app is None:
+        app = QApplication(sys.argv[:1])
+
+    password, accepted = QInputDialog.getText(
+        None,
+        "authentication",
+        f"password for {getuser()} (needed to perform the search):",
+        QLineEdit.EchoMode.Password
+    )
+
+    if not accepted:
+        return 1
+
+    sys.stdout.write(password + "\n")
+    sys.stdout.flush()
+
+    return 0

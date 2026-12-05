@@ -10,6 +10,43 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QCursor, QColor, QFont, QAction, QKeySequence
+import shlex
+import tempfile
+import askpass
+
+def create_askpass_launcher():
+    """Create a temporary executable that launches the askpass handler."""
+
+    launcher_dir = tempfile.mkdtemp(prefix="linsearch-askpass-")
+    launcher_path = os.path.join(launcher_dir, "askpass")
+
+    # Detect whether this application was compiled with Nuitka.
+    if "__compiled__" in globals():
+        # Compiled application: relaunch the executable.
+        command = [
+            os.path.abspath(sys.argv[0]),
+            "--askpass"
+        ]
+    else:
+        # Normal Python execution: relaunch the Python script.
+        command = [
+            sys.executable,
+            os.path.abspath(__file__),
+            "--askpass"
+        ]
+
+    try:
+        with open(launcher_path, "w", encoding="utf-8") as launcher:
+            launcher.write("#!/bin/sh\n")
+            launcher.write("exec " + shlex.join(command) + ' "$@"\n')
+
+        os.chmod(launcher_path, 0o700)
+
+        return launcher_path, launcher_dir
+
+    except Exception:
+        shutil.rmtree(launcher_dir, ignore_errors=True)
+        raise
 
 class SearchWorker(QThread):
     """Background thread to run the search process without freezing the GUI."""
@@ -23,36 +60,50 @@ class SearchWorker(QThread):
         self.search_term = search_term
 
     def run(self):
+        launcher_dir = None
+    
         try:
-            # Set up the environment to use the helper script inside components/
             env = os.environ.copy()
-            askpass_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "askpass.py")
+    
+            # Create the askpass launcher.
+            askpass_path, launcher_dir = create_askpass_launcher()
             env["SUDO_ASKPASS"] = askpass_path
-
-            # sudo -A triggers the SUDO_ASKPASS script to get the GUI password prompt
+    
+            # Run sudo with the graphical password helper.
             process = subprocess.Popen(
                 [
-                    "sudo", "-A", "find", self.location, 
-                    "-xdev", 
-                    "-iname", f"*{self.search_term}*", 
+                    "sudo", "-A", "find", self.location,
+                    "-xdev",
+                    "-iname", f"*{self.search_term}*",
                     "-print"
                 ],
                 stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL, 
+                stderr=subprocess.DEVNULL,
                 text=True,
                 env=env
             )
-            
-            # Read the output line-by-line in real time
+    
+            # Read the output line-by-line in real time.
             for line in process.stdout:
                 path = line.strip()
+    
                 if path:
                     self.item_found.emit(path)
-            
+    
             process.wait()
-            self.search_finished.emit()
+    
         except Exception as e:
             self.error_occurred.emit(str(e))
+            self.search_finished.emit()
+    
+        else:
+            self.search_finished.emit()
+    
+        finally:
+            # Remove the temporary launcher after sudo has finished.
+            if launcher_dir:
+                shutil.rmtree(launcher_dir, ignore_errors=True)
+
 
 class FindDialog(QDialog):
     def __init__(self, parent=None):
@@ -499,6 +550,11 @@ class SearchApp(QMainWindow):
         QMessageBox.warning(self, "Warning", "Could not find a suitable application to open this path.")
 
 if __name__ == "__main__":
+    # Handle password requests before starting the main application.
+    if len(sys.argv) > 1 and sys.argv[1] == "--askpass":
+        prompt = sys.argv[2] if len(sys.argv) > 2 else "Enter your password:"
+        sys.exit(askpass.run_askpass(prompt))
+
     app = QApplication(sys.argv)
     window = SearchApp()
     window.show()
