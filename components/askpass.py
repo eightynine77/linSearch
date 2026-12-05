@@ -5,7 +5,7 @@ from PySide6.QtWidgets import QApplication, QInputDialog, QLineEdit
 app = QApplication(sys.argv)
 password, ok = QInputDialog.getText(
     None, 
-    "admin privilege Rrequired", 
+    "admin privilege required", 
     "enter your password to search:", 
     QLineEdit.Password
 )
