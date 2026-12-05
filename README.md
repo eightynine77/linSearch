@@ -7,9 +7,9 @@ there are two ways you can use this python app:
 - use the program.
 
 ## using the python script
-simply double-click the `launcher.sh` file. if that doesn't work, you have to right-click the script --> click "properties" --> click the "Permissions" tab --> and then click "allow executing file as program."
+simply double-click the `linSearch.sh` file. if that doesn't work, you have to right-click the script --> click "properties" --> click the "Permissions" tab --> and then click "allow executing file as program."
 
-alternatively, you can just open your terminal and run this command: `chmod +x path_to_launcher.sh`
+alternatively, you can just open your terminal and run this command: `chmod +x linSearch.sh`
 
 when you launch the script, the script will create the `venv` environment and install the necessary pip packages.
 
