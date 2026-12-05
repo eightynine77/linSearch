@@ -28,4 +28,4 @@ python -m nuitka \
 note: make sure you enter `venv` first and install nuitka. you can do that by going to the root directory of the project and run `source venv/bin/activate` and then install nuitka (if you haven't) by running `pip install Nuitka`
 
 # screenshot
-<img src="https://raw.githubusercontent.com/eightynine77/linSearch/refs/heads/main/images/image.png" width="486" height="387">
+<img src="https://raw.githubusercontent.com/eightynine77/linSearch/refs/heads/main/images/image.png" width="553" height="439">
