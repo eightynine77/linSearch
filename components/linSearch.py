@@ -24,17 +24,23 @@ class SearchWorker(QThread):
 
     def run(self):
         try:
-            # pkexec triggers a GUI password prompt instead of terminal sudo
+            # Set up the environment to use the helper script inside components/
+            env = os.environ.copy()
+            askpass_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "askpass.py")
+            env["SUDO_ASKPASS"] = askpass_path
+
+            # sudo -A triggers the SUDO_ASKPASS script to get the GUI password prompt
             process = subprocess.Popen(
                 [
-                    "pkexec", "find", self.location, 
+                    "sudo", "-A", "find", self.location, 
                     "-xdev", 
                     "-iname", f"*{self.search_term}*", 
                     "-print"
                 ],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL, 
-                text=True
+                text=True,
+                env=env
             )
             
             # Read the output line-by-line in real time
