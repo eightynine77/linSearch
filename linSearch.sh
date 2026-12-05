@@ -4,24 +4,24 @@
 cd "$(dirname "$(readlink -f "$0")")" || exit 1
 
 # Create virtual environment if bin/ doesn't exist
-if [ ! -d "venv/bin" ]; then
+if [ ! -d "./components/venv/bin" ]; then
     echo "Creating virtual environment..."
     echo ""
-    python3 -m venv "venv"
+    python3 -m venv ./components/venv
     echo "Installing requirements..."
     echo "================================"
     echo ""
-    source "venv/bin/activate"
-    python -m pip install -r requirements.txt
+    source "./components/venv/bin/activate"
+    python -m pip install -r ./components/requirements.txt
 else
     echo "Virtual environment already exists. Skipping installation."
     echo "================================"
     echo ""
-    source "venv/bin/activate"
+    source "./components/venv/bin/activate"
 fi
 
 # Run the python app
-python linSearch.py
+python ./components/linSearch.py
 
 deactivate
 
