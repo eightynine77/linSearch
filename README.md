@@ -16,6 +16,9 @@ when you launch the script, the script will create the `venv` environment and in
 ## using the executable
 the steps are similar on using the script, although `venv` environment and this script's packages won't be installed since it's an executable.
 
+### note
+it's recommended to use the executable if you want the app filesize to be smaller. otherwise, use the script to receive the latest updates
+
 # compiling
 if you want to compile this script into exe, you can use [pyinstaller](https://pypi.org/project/pyinstaller/) or [nuitka](https://pypi.org/project/Nuitka/).<br>
 for nuitka, use this command:
