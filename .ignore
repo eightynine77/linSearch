@@ -2,3 +2,6 @@ venv
 linSearch.build
 linSearch.dist
 __pycache__
+LICENSE
+README.md
+images
