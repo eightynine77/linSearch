@@ -2,3 +2,4 @@ venv
 linSearch.build
 linSearch.dist
 __pycache__
+settings
