@@ -430,7 +430,7 @@ class SearchApp(QMainWindow):
 
             if service_name not in check_installed.stdout:
                 if self.use_index:
-                    QMessageBox.warning(self, "Service Not Found", "The indexing service is not installed. Please use the options menu to set it up first.")
+                    QMessageBox.warning(self, "Service Not Found", "The indexing service is not installed on this machine. this app will install it after this message.")
                 return
 
             # SAFETY CHECK 2: Check the current running status
