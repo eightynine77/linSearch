@@ -8,17 +8,17 @@ if [ ! -d "./components/venv/bin" ]; then
     echo "Creating virtual environment..."
     echo ""
     python3 -m venv ./components/venv
-    echo "Installing requirements..."
-    echo "================================"
-    echo ""
-    source "./components/venv/bin/activate"
-    python -m pip install -r ./components/requirements.txt
-else
-    echo "Virtual environment already exists. Skipping installation."
-    echo "================================"
-    echo ""
-    source "./components/venv/bin/activate"
 fi
+
+# Activate virtual environment
+source "./components/venv/bin/activate"
+
+# Install missing or outdated requirements
+echo "Checking requirements..."
+echo "================================"
+echo ""
+python -m pip install -r ./components/requirements.txt
+echo ""
 
 # Run the python app
 python ./components/linSearch.py

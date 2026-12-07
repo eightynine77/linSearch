@@ -1,0 +1,14 @@
+[Unit]
+Description=linSearch File Indexing Daemon
+After=local-fs.target
+
+[Service]
+Type=simple
+User=root
+# Adjust this path to where your app is installed
+ExecStart=/placeholder/path/replaced/by/app
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
