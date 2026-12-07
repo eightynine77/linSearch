@@ -312,12 +312,13 @@ class SearchApp(QMainWindow):
         self.all_found_items = []
         
         menubar = self.menuBar()
-        find_action = menubar.addAction("Find (ctrl+F)")
+        # Find menu (Alt + F)
+        find_menu = menubar.addMenu("&Find")
+        find_action = find_menu.addAction("Find (Ctrl+F)")
         find_action.setShortcut("Ctrl+F")
         find_action.triggered.connect(self.open_find_dialog)
-        self.worker = None
 
-        options_menu = menubar.addMenu("Options")
+        options_menu = menubar.addMenu("&Options")
         indexing_action = options_menu.addAction("enable file and folder indexing")
         indexing_action.triggered.connect(self.open_indexing_dialog)
         
