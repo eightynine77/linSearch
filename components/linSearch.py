@@ -328,68 +328,70 @@ class SearchApp(QMainWindow):
         self.load_settings()
     
     def setup_systemd_service(self):
-        try:
-            app_dir = os.path.dirname(os.path.abspath(__file__))
+            try:
+                app_dir = os.path.dirname(os.path.abspath(__file__))
         
-            # The template service file is inside the components directory
-            template_path = os.path.join(app_dir, "linsearchd.service")
-
-            # If Nuitka compiled, sys.executable is the binary itself
-            if "__compiled__" in globals():
-                python_bin = sys.executable
-            else:
-                # Use the venv python if running from script
-                python_bin = os.path.join(app_dir, "venv", "bin", "python")
-                if not os.path.exists(python_bin):
-                    python_bin = sys.executable # fallback
-
-            # Since indexer_service is now a module, we execute the main app with a flag
-            exec_command = f"{python_bin} {os.path.join(app_dir, 'linSearch.py')} --run-indexer"
-
-            with open(template_path, "r") as f:
-                service_content = f.read()
-
-            # Find and replace the ExecStart line
-            new_lines = []
-            for line in service_content.splitlines():
-                if line.startswith("ExecStart="):
-                    new_lines.append(f"ExecStart={exec_command}")
+                # If Nuitka compiled, sys.executable is the binary itself
+                if "__compiled__" in globals():
+                    # For compiled apps, just run the binary with the flag (no .py file needed)
+                    exec_command = f'"{os.path.abspath(sys.argv[0])}" --run-indexer'
                 else:
-                    new_lines.append(line)
+                    # Use the venv python if running from script
+                    python_bin = os.path.join(app_dir, "venv", "bin", "python")
+                    if not os.path.exists(python_bin):
+                        python_bin = sys.executable # fallback
+                
+                    # Dynamically get the exact path to this script
+                    script_path = os.path.abspath(__file__)
+                    exec_command = f"{python_bin} {script_path} --run-indexer"
 
-            final_content = "\n".join(new_lines)
+                # Generate the service content dynamically, removing the need for a separate file
+                final_content = f"""[Unit]
+    Description=linSearch File Indexing Daemon
+    After=local-fs.target
 
-            # We must use sudo to write to /etc/systemd/system/
-            tmp_service = os.path.join(tempfile.gettempdir(), "linsearchd.service")
-            with open(tmp_service, "w") as f:
-                f.write(final_content)
+    [Service]
+    Type=simple
+    User=root
+    ExecStart={exec_command}
+    Restart=on-failure
+    RestartSec=5
+
+    [Install]
+    WantedBy=multi-user.target
+    """
+
+                # We must use sudo to write to /etc/systemd/system/
+                tmp_service = os.path.join(tempfile.gettempdir(), "linsearchd.service")
+                with open(tmp_service, "w") as f:
+                    f.write(final_content)
             
-            # Create a temporary sysctl config for inotify limits
-            tmp_sysctl = os.path.join(tempfile.gettempdir(), "99-linsearch-inotify.conf")
-            with open(tmp_sysctl, "w") as f:
-                f.write("fs.inotify.max_user_watches=524288\n")
+                # Create a temporary sysctl config for inotify limits
+                tmp_sysctl = os.path.join(tempfile.gettempdir(), "99-linsearch-inotify.conf")
+                with open(tmp_sysctl, "w") as f:
+                    f.write("fs.inotify.max_user_watches=524288\n")
 
-            env = os.environ.copy()
-            askpass_path, launcher_dir = create_askpass_launcher()
-            env["SUDO_ASKPASS"] = askpass_path
+                env = os.environ.copy()
+                askpass_path, launcher_dir = create_askpass_launcher()
+                env["SUDO_ASKPASS"] = askpass_path
 
-            # Copy file, reload daemon, and start/enable service
-            subprocess.run(["sudo", "-A", "cp", tmp_service, "/etc/systemd/system/"], env=env, check=True)
+                # Copy file, reload daemon, and start/enable service
+                subprocess.run(["sudo", "-A", "cp", tmp_service, "/etc/systemd/system/"], env=env, check=True)
             
-            # Copy sysctl config and apply it immediately
-            subprocess.run(["sudo", "-A", "cp", tmp_sysctl, "/etc/sysctl.d/"], env=env, check=True)
-            subprocess.run(["sudo", "-A", "sysctl", "--system"], env=env, check=True)
+                # Copy sysctl config and apply it immediately
+                subprocess.run(["sudo", "-A", "cp", tmp_sysctl, "/etc/sysctl.d/"], env=env, check=True)
+                subprocess.run(["sudo", "-A", "sysctl", "--system"], env=env, check=True)
 
-            subprocess.run(["sudo", "-A", "systemctl", "daemon-reload"], env=env, check=True)
-            subprocess.run(["sudo", "-A", "systemctl", "enable", "--now", "linsearchd.service"], env=env, check=True)
+                subprocess.run(["sudo", "-A", "systemctl", "daemon-reload"], env=env, check=True)
+                subprocess.run(["sudo", "-A", "systemctl", "enable", "--now", "linsearchd.service"], env=env, check=True)
 
-            os.remove(tmp_service)
-            os.remove(tmp_sysctl)
-            if launcher_dir:
-                shutil.rmtree(launcher_dir, ignore_errors=True)
+                os.remove(tmp_service)
+                os.remove(tmp_sysctl)
+                if launcher_dir:
+                    shutil.rmtree(launcher_dir, ignore_errors=True)
 
-        except Exception as e:
-            QMessageBox.warning(self, "Service Error", f"Failed to setup systemd service: {e}")    
+            except Exception as e:
+                QMessageBox.warning(self, "Service Error", f"Failed to setup systemd service: {e}") 
 
     def load_settings(self):
         app_dir = os.path.dirname(os.path.abspath(__file__))
