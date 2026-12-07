@@ -33,12 +33,21 @@ def build_initial_index(conn):
     cursor = conn.cursor()
     cursor.execute('''CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY)''')
     cursor.execute("PRAGMA synchronous = OFF") # Speed up bulk inserts
-    
-    # Bulk index the root drive (Skipping /proc, /sys, /dev to prevent errors)
+        
+    # Get the device ID of the main root drive
+    root_dev = os.stat("/").st_dev 
+        
     for root, dirs, files in os.walk("/"):
-        if root.startswith(("/proc", "/sys", "/dev")): 
+        # Skip system directories to prevent errors
+        if root.startswith(("/proc", "/sys", "/dev", "/run")):
+            dirs[:] = [] # Modifying dirs in-place stops os.walk from going deeper
             continue
-            
+                
+        # If the directory is on a different drive (e.g., /media/user/backup), skip it
+        if os.stat(root).st_dev != root_dev:
+            dirs[:] = []
+            continue
+                
         paths = [(os.path.join(root, name),) for name in dirs + files]
         cursor.executemany("INSERT OR IGNORE INTO files (path) VALUES (?)", paths)
     

@@ -417,25 +417,45 @@ class SearchApp(QMainWindow):
             QMessageBox.critical(self, "Error", f"Failed to save settings:\n{e}")
             print(f"Failed to save settings: {e}")
 
-        service_name = "linsearchd.service" # the service name
+        service_name = "linsearchd.service"
 
         try:
+            # SAFETY CHECK 1: Check if the service is actually installed on the system
+            check_installed = subprocess.run(
+                ["systemctl", "list-unit-files", service_name], 
+                capture_output=True, text=True
+            )
+
+            if service_name not in check_installed.stdout:
+                if self.use_index:
+                    QMessageBox.warning(self, "Service Not Found", "The indexing service is not installed. Please use the options menu to set it up first.")
+                return
+
+            # SAFETY CHECK 2: Check the current running status
+            is_active = subprocess.run(
+                ["systemctl", "is-active", service_name], 
+                capture_output=True, text=True
+            ).stdout.strip()
+
             if self.use_index:
-                # Enable on boot AND start immediately
-                subprocess.run(["systemctl", "enable", "--now", service_name], check=True)
-                QMessageBox.information(self, "Information", "Indexing service enabled and started.")
-                print("Indexing service enabled and started.")
+                # Only start/enable if it isn't already active
+                if is_active != "active":
+                    subprocess.run(["systemctl", "enable", "--now", service_name], check=True)
+                    QMessageBox.information(self, "Information", "Indexing service is now enabled and started.")
+                    print("Indexing service enabled and started.")
             else:
-                # Disable on boot AND stop immediately
-                subprocess.run(["systemctl", "disable", "--now", service_name], check=True)
-                print("Indexing service disabled and stopped.")
-                QMessageBox.information(self, "Information", "Indexing service disabled and stopped.")
+                # Only stop/disable if it is currently running
+                if is_active == "active" or is_active == "activating":
+                    subprocess.run(["systemctl", "disable", "--now", service_name], check=True)
+                    print("Indexing service disabled and stopped.")
+                    QMessageBox.information(self, "Information", "Indexing service is now disabled and stopped.")
+
         except subprocess.CalledProcessError as e:
             print(f"Systemd command failed: {e}")
             QMessageBox.critical(self, "Error", f"Systemd command failed:\n{e}")
         except FileNotFoundError:
-            QMessageBox.critical(self, "Error", "systemctl command/systemd not found. Are you on a linux distribution with systemd?")
-            print("systemctl command not found. Are you on a systemd Linux system?")
+            QMessageBox.critical(self, "Error", "systemctl command/systemd not found. Are you on a Linux distribution with systemd?")
+            print("systemctl command/systemd not found. Are you on a Linux distribution with systemd?")
 
     def open_indexing_dialog(self):
         if not self.indexing_dialog:
