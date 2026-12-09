@@ -69,11 +69,25 @@ class SearchWorker(QThread):
             try:
                 conn = sqlite3.connect("file:/var/lib/linsearch/index.db?mode=ro", uri=True)
                 cursor = conn.cursor()
+                
+                # Setup the base query to search for the term
                 query = "SELECT path FROM files WHERE path LIKE ?"
-                cursor.execute(query, (f"%{self.search_term}%",))
+                args = [f"%{self.search_term}%"]
+                
+                # Append the location constraint if searching outside the root directory
+                if self.location != "/":
+                    query += " AND path LIKE ?"
+                    loc_pattern = self.location if self.location.endswith('/') else self.location + '/'
+                    args.append(f"{loc_pattern}%")
+                    
+                cursor.execute(query, tuple(args))
 
-                for row in cursor.fetchall():
-                    self.item_found.emit(row[0])
+                # Filter results to match only the basename (the actual file/folder name)
+                search_lower = self.search_term.lower()
+                for row in cursor:
+                    path = row[0]
+                    if search_lower in os.path.basename(path).lower():
+                        self.item_found.emit(path)
 
                 conn.close()
                 self.search_finished.emit()
@@ -81,6 +95,8 @@ class SearchWorker(QThread):
             except Exception as e:
                 # If DB query fails, fall through to the sudo find method
                 self.error_occurred.emit(f"DB search failed: {e}")
+                QMessageBox.critical(self, "Error", f"DB search failed:\n{error_msg}")
+                
 
         # FALLBACK: Standard sudo find
         try:
@@ -571,6 +587,34 @@ class SearchApp(QMainWindow):
 
         if not search_term:
             return
+        
+        # Drive indexing verification
+        if self.use_index:
+            try:
+                if not os.path.exists(location):
+                    QMessageBox.warning(self, "Error", f"Location does not exist: {location}")
+                    return
+                    
+                root_dev = os.stat("/").st_dev
+                loc_dev = os.stat(location).st_dev
+                
+                # If the location is on a different drive than root
+                if loc_dev != root_dev:
+                    is_indexed = False
+                    if os.path.exists("/var/lib/linsearch/index.db"):
+                        conn = sqlite3.connect("file:/var/lib/linsearch/index.db?mode=ro", uri=True)
+                        c = conn.cursor()
+                        loc_query = location if location.endswith('/') else location + '/'
+                        # Check if any files from this drive's location exist in the database
+                        c.execute("SELECT 1 FROM files WHERE path LIKE ? LIMIT 1", (f"{loc_query}%",))
+                        is_indexed = c.fetchone() is not None
+                        conn.close()
+                        
+                    if not is_indexed:
+                        QMessageBox.warning(self, "Warning", "This location is on a hard drive that is not currently indexed. Please include it in the file and folder indexing options, or disable indexed search.")
+                        return
+            except Exception as e:
+                pass # Ignore if permissions prevent stat check; let the search fail naturally
 
         # Clear previous results and disable inputs while searching
         self.results_list.clear()
