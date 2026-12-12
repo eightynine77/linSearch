@@ -98,65 +98,31 @@ class SearchWorker(QThread):
                 QMessageBox.critical(self, "Error", f"DB search failed:\n{error_msg}")
                 
 
-    # FALLBACK: Elevated os.walk method via subprocess
+        # FALLBACK: Standard sudo find
         try:
             env = os.environ.copy()
             askpass_path, launcher_dir = create_askpass_launcher()
             env["SUDO_ASKPASS"] = askpass_path
-
-            # Inline script to perform the exact same os.walk logic, 
-            # executed externally under root privileges.
-            walker_script = """
-import os
-import sys
-
-search_term = sys.argv[1].lower()
-location = sys.argv[2]
-
-if not os.path.exists(location):
-    sys.exit(0)
-
-try:
-    loc_dev = os.stat(location).st_dev
-    for root, dirs, files in os.walk(location):
-        # Imitate -xdev by skipping directories on different mount points
-        try:
-            if os.stat(root).st_dev != loc_dev:
-                dirs[:] = []
-                continue
-        except OSError:
-            pass
-
-        # Match directory
-        if root != location and search_term in os.path.basename(root).lower():
-            print(root)
-
-        # Match files
-        for file in files:
-            if search_term in file.lower():
-                print(os.path.join(root, file))
-except Exception:
-    pass
-"""
-            # Call system python3 using sudo -A
+        
             process = subprocess.Popen(
                 [
-                    "sudo", "-A", "python3", "-c", walker_script, 
-                    self.search_term, self.location
+                    "sudo", "-A", "find", self.location,
+                    "-xdev",
+                    "-iname", f"*{self.search_term}*",
+                    "-print"
                 ],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
                 text=True,
                 env=env
             )
-
+        
             for line in process.stdout:
                 path = line.strip()
                 if path:
                     self.item_found.emit(path)
-
+        
             process.wait()
-
         except Exception as e:
             self.error_occurred.emit(str(e))
         finally:
