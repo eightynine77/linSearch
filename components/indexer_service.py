@@ -56,16 +56,35 @@ def build_initial_index(conn):
 def main():
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     conn = sqlite3.connect(DB_PATH, check_same_thread=False)
-    
+        
     build_initial_index(conn)
-    
+        
     # Start real-time monitoring
     event_handler = IndexEventHandler(conn)
     observer = Observer()
-    # Watch the root directory recursively
-    observer.schedule(event_handler, "/", recursive=True)
+        
+    # 1. Watch the root directory itself (non-recursive) for loose files
+    observer.schedule(event_handler, "/", recursive=False)
+        
+    # 2. Iterate and watch valid top-level directories recursively
+    root_dev = os.stat("/").st_dev
+    for item in os.listdir("/"):
+        path = os.path.join("/", item)
+            
+        # Explicitly skip virtual directories that break inotify
+        if path.startswith(("/proc", "/sys", "/dev", "/run", "/tmp")):
+            continue
+                
+        if os.path.isdir(path):
+            try:
+                # Ensure the folder belongs to the target drive before tracking
+                if os.stat(path).st_dev == root_dev:
+                    observer.schedule(event_handler, path, recursive=True)
+            except OSError:
+                pass
+                    
     observer.start()
-    
+        
     try:
         while True:
             time.sleep(1)

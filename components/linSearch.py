@@ -98,18 +98,51 @@ class SearchWorker(QThread):
                 QMessageBox.critical(self, "Error", f"DB search failed:\n{error_msg}")
                 
 
-        # FALLBACK: Standard sudo find
+    # FALLBACK: Elevated os.walk method via subprocess
         try:
             env = os.environ.copy()
             askpass_path, launcher_dir = create_askpass_launcher()
             env["SUDO_ASKPASS"] = askpass_path
 
+            # Inline script to perform the exact same os.walk logic, 
+            # executed externally under root privileges.
+            walker_script = """
+import os
+import sys
+
+search_term = sys.argv[1].lower()
+location = sys.argv[2]
+
+if not os.path.exists(location):
+    sys.exit(0)
+
+try:
+    loc_dev = os.stat(location).st_dev
+    for root, dirs, files in os.walk(location):
+        # Imitate -xdev by skipping directories on different mount points
+        try:
+            if os.stat(root).st_dev != loc_dev:
+                dirs[:] = []
+                continue
+        except OSError:
+            pass
+
+        # Match directory
+        if root != location and search_term in os.path.basename(root).lower():
+            print(root)
+
+        # Match files
+        for file in files:
+            if search_term in file.lower():
+                print(os.path.join(root, file))
+except Exception:
+    pass
+"""
+            # Call system python3 using sudo -A
             process = subprocess.Popen(
                 [
-                    "sudo", "-A", "find", self.location,
-                    "-xdev",
-                    "-iname", f"*{self.search_term}*",
-                    "-print"
+                    "sudo", "-A", "python3", "-c", walker_script, 
+                    self.search_term, self.location
                 ],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
@@ -123,6 +156,7 @@ class SearchWorker(QThread):
                     self.item_found.emit(path)
 
             process.wait()
+
         except Exception as e:
             self.error_occurred.emit(str(e))
         finally:
@@ -741,9 +775,24 @@ class SearchApp(QMainWindow):
             new_path = os.path.join(parent_dir, new_name)
             try:
                 os.rename(current_path, new_path)
-                item.setText(0, new_name)   # Update Name column
-                item.setText(1, new_path)   # Update Path column
+                item.setText(0, new_name)   
+                item.setText(1, new_path)   
                 item.setData(0, Qt.UserRole, new_path)
+            except PermissionError:
+                launcher_dir = None
+                try:
+                    env = os.environ.copy()
+                    askpass_path, launcher_dir = create_askpass_launcher()
+                    env["SUDO_ASKPASS"] = askpass_path
+                    subprocess.run(["sudo", "-A", "mv", current_path, new_path], env=env, check=True)
+                    item.setText(0, new_name)
+                    item.setText(1, new_path)
+                    item.setData(0, Qt.UserRole, new_path)
+                except Exception as e:
+                    QMessageBox.critical(self, "Error", f"Could not rename even with sudo:\n{e}")
+                finally:
+                    if launcher_dir:
+                        shutil.rmtree(launcher_dir, ignore_errors=True)
             except Exception as e:
                 QMessageBox.critical(self, "Error", f"Could not rename:\n{e}")
 
@@ -782,19 +831,33 @@ class SearchApp(QMainWindow):
         )
         
         if confirm == QMessageBox.Yes:
-            for item in selected_items:
-                path = item.data(0, Qt.UserRole)
-                try:
-                    if os.path.isdir(path):
-                        shutil.rmtree(path)
-                    else:
-                        os.remove(path)
-                    
-                    # Safely remove item from the UI list
-                    index = self.results_list.indexOfTopLevelItem(item)
-                    self.results_list.takeTopLevelItem(index)
-                except Exception as e:
-                    QMessageBox.critical(self, "Error", f"Could not delete {path}:\n{e}")
+            env = None
+            launcher_dir = None
+            try:
+                for item in selected_items:
+                    path = item.data(0, Qt.UserRole)
+                    try:
+                        if os.path.isdir(path):
+                            shutil.rmtree(path)
+                        else:
+                            os.remove(path)
+                        
+                        index = self.results_list.indexOfTopLevelItem(item)
+                        self.results_list.takeTopLevelItem(index)
+                    except PermissionError:
+                        if not env:
+                            env = os.environ.copy()
+                            askpass_path, launcher_dir = create_askpass_launcher()
+                            env["SUDO_ASKPASS"] = askpass_path
+                            
+                        subprocess.run(["sudo", "-A", "rm", "-rf", path], env=env, check=True)
+                        index = self.results_list.indexOfTopLevelItem(item)
+                        self.results_list.takeTopLevelItem(index)
+                    except Exception as e:
+                        QMessageBox.critical(self, "Error", f"Could not delete {path}:\n{e}")
+            finally:
+                if launcher_dir:
+                    shutil.rmtree(launcher_dir, ignore_errors=True)
 
     def open_with_fallback(self, target_path):
         commands = [
