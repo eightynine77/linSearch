@@ -3,34 +3,56 @@ import sqlite3
 import time
 from watchdog.observers import Observer
 from watchdog.events import FileSystemEventHandler
+import queue       # NEW
+import threading   # NEW
 
 DB_PATH = "/var/lib/linsearch/index.db"
 
 class IndexEventHandler(FileSystemEventHandler):
-    def __init__(self, db_conn):
-        self.conn = db_conn
-        self.cursor = self.conn.cursor()
+    def __init__(self, q):
+        self.queue = q
 
     def on_created(self, event):
-        try:
-            self.cursor.execute("INSERT OR IGNORE INTO files (path) VALUES (?)", (event.src_path,))
-            self.conn.commit()
-        except: pass
+        self.queue.put(("INSERT OR IGNORE INTO files (path) VALUES (?)", (event.src_path,)))
 
     def on_deleted(self, event):
-        try:
-            self.cursor.execute("DELETE FROM files WHERE path = ?", (event.src_path,))
-            self.conn.commit()
-        except: pass
+        self.queue.put(("DELETE FROM files WHERE path = ?", (event.src_path,)))
 
     def on_moved(self, event):
-        try:
-            self.cursor.execute("UPDATE files SET path = ? WHERE path = ?", (event.dest_path, event.src_path))
-            self.conn.commit()
-        except: pass
+        self.queue.put(("UPDATE files SET path = ? WHERE path = ?", (event.dest_path, event.src_path)))
+
+def db_writer(conn, q):
+    cursor = conn.cursor()
+    # WAL mode prevents read/write locking conflicts between the daemon and GUI
+    cursor.execute("PRAGMA journal_mode = WAL")
+    cursor.execute("PRAGMA synchronous = NORMAL")
+    
+    while True:
+        # Wait until there is at least one event
+        item = q.get()
+        if item is None:
+            break
+            
+        batch = [item]
+        
+        # Drain any other pending events in the queue instantly to batch them
+        while True:
+            try:
+                batch.append(q.get_nowait())
+            except queue.Empty:
+                break
+                
+        # Execute the whole batch and commit exactly once
+        for stmt, args in batch:
+            try:
+                cursor.execute(stmt, args)
+            except Exception:
+                pass
+        conn.commit()
 
 def build_initial_index(conn):
     cursor = conn.cursor()
+    cursor.execute("PRAGMA journal_mode = WAL")
     cursor.execute('''CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY)''')
     cursor.execute("PRAGMA synchronous = OFF") # Speed up bulk inserts
         
@@ -58,9 +80,14 @@ def main():
     conn = sqlite3.connect(DB_PATH, check_same_thread=False)
         
     build_initial_index(conn)
+
+    # Create the queue and start the background database writer thread
+    event_queue = queue.Queue()
+    writer_thread = threading.Thread(target=db_writer, args=(conn, event_queue), daemon=True)
+    writer_thread.start()
         
     # Start real-time monitoring
-    event_handler = IndexEventHandler(conn)
+    event_handler = IndexEventHandler(event_queue)
     observer = Observer()
         
     # 1. Watch the root directory itself (non-recursive) for loose files
