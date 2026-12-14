@@ -23,12 +23,11 @@ it's recommended to use the executable if you want the app filesize to be smalle
 if you want to compile this script into exe, you can use [pyinstaller](https://pypi.org/project/pyinstaller/) or [nuitka](https://pypi.org/project/Nuitka/).<br>
 for nuitka, use this command:
 ```bash
-python -m nuitka \
-    --mode=standalone \
-    --enable-plugin=pyside6 \
-    linSearch.py
+python -m nuitka  --mode=standalone --enable-plugin=pyside6  --include-module=askpass --include-module=indexer_service --include-data-files=components/components-for-compiled/dialog=dialog --output-filename=linSearch components/linSearch.py
 ```
-note: make sure you enter `venv` first and install nuitka. you can do that by going to the root directory of the project and run `source venv/bin/activate` and then install nuitka (if you haven't) by running `pip install Nuitka`
+note: make sure you enter `venv` first and install nuitka. you can do that by going to the root directory of the project and run `source venv/bin/activate` and then install nuitka (if you haven't) by running `pip install Nuitka`.
+
+2nd note: make sure you execute the command at the root of this project folder (or just change the paths in the command to their correct paths)
 
 # screenshot
 <img src="https://raw.githubusercontent.com/eightynine77/linSearch/refs/heads/main/images/image.png" width="553" height="439">
