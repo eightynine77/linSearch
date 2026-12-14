@@ -78,22 +78,18 @@ def build_initial_index(conn):
 def main():
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     conn = sqlite3.connect(DB_PATH, check_same_thread=False)
-        
-    build_initial_index(conn)
 
-    # Create the queue and start the background database writer thread
+    # 1. Create the queue first
     event_queue = queue.Queue()
-    writer_thread = threading.Thread(target=db_writer, args=(conn, event_queue), daemon=True)
-    writer_thread.start()
-        
-    # Start real-time monitoring
+
+    # 2. Start real-time monitoring FIRST so we instantly capture new events
     event_handler = IndexEventHandler(event_queue)
     observer = Observer()
         
-    # 1. Watch the root directory itself (non-recursive) for loose files
+    # Watch the root directory itself (non-recursive) for loose files
     observer.schedule(event_handler, "/", recursive=False)
         
-    # 2. Iterate and watch valid top-level directories recursively
+    # Iterate and watch valid top-level directories recursively
     root_dev = os.stat("/").st_dev
     for item in os.listdir("/"):
         path = os.path.join("/", item)
@@ -110,7 +106,17 @@ def main():
             except OSError:
                 pass
                     
+    # Watchdog begins buffering file changes to the RAM queue NOW
     observer.start()
+
+    # 3. Run the heavy initial filesystem scan (blocks main thread for a minute)
+    # No database locks occur because the writer_thread hasn't started yet.
+    build_initial_index(conn)
+
+    # 4. Start the background writer thread AFTER the initial scan is done
+    # It will immediately process any events watchdog caught during the scan.
+    writer_thread = threading.Thread(target=db_writer, args=(conn, event_queue), daemon=True)
+    writer_thread.start()
         
     try:
         while True:
